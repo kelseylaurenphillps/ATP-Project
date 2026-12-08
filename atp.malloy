@@ -1,0 +1,203 @@
+// ATP Tour model -- tour-level men's singles, 2000 to now.
+// Data: Jeff Sackmann / Tennis Abstract (CC BY-NC-SA 4.0), built by fetch_atp.py.
+//
+// Three ideas to know:
+//   matches         one row per match (winner and loser columns)
+//   player_matches  two rows per match, one per player -- use this for anything
+//                   about a player's results ("win rate", "record vs top 10")
+//   rankings        weekly ATP rankings, 2020 to now
+
+// ---------------------------------------------------------------- players
+# description="One row per ATP player, with country, hand, height and birth date."
+source: players is duckdb.table('data/players.parquet') extend {
+  primary_key: player_id
+
+  dimension:
+    # description="R = right-handed, L = left-handed, U = unknown"
+    plays is hand ? pick 'Left-handed' when 'L' pick 'Right-handed' when 'R' else 'Unknown'
+    country is ioc
+
+  measure:
+    player_count is count()
+}
+
+// ---------------------------------------------------------------- matches
+# description="One row per tour-level singles match. For a player's own results, use player_matches."
+source: matches is duckdb.table('data/matches.parquet') extend {
+  primary_key: match_id
+
+  join_one: winner is players with winner_id
+  join_one: loser  is players with loser_id
+
+  dimension:
+    # description="Tournament tier: Grand Slam, Masters 1000, ATP Finals, Davis Cup, Olympics, or Tour (ATP 250/500)"
+    tier is tourney_level ?
+      pick 'Grand Slam'   when 'G'
+      pick 'Masters 1000' when 'M'
+      pick 'ATP Finals'   when 'F'
+      pick 'Davis Cup'    when 'D'
+      pick 'Olympics'     when 'O'
+      else 'Tour (250/500)'
+
+    # description="Round order, for sorting: 1 = first round ... 8 = final"
+    round_order is round ?
+      pick 1 when 'R128' pick 2 when 'R64' pick 3 when 'R32' pick 4 when 'R16'
+      pick 5 when 'QF'   pick 6 when 'SF'  pick 8 when 'F'
+      else 0
+
+    # description="The early-season swing: United Cup, Brisbane, Hong Kong, Adelaide, Auckland, Australian Open"
+    is_australian_swing is tourney_name ~ r'(?i)australian open|united cup|brisbane|hong kong|adelaide|auckland|sydney'
+
+    # description="True when the lower-ranked player won (both players ranked)"
+    is_upset is loser_rank < winner_rank
+    rank_gap is winner_rank - loser_rank
+    is_retirement is score ~ r'RET|W/O|DEF'
+
+  measure:
+    match_count is count()
+    # description="Matches where the lower-ranked player won, out of matches where both were ranked"
+    upset_rate is count() { where: is_upset } / count() { where: winner_rank is not null and loser_rank is not null }
+    avg_minutes is avg(`minutes`)
+    total_aces is sum(w_ace) + sum(l_ace)
+    tournament_count is count(tourney_id)
+
+  view: biggest_upsets is {
+    group_by: season, tourney_name, round, winner_name, winner_rank, loser_name, loser_rank, score, rank_gap
+    where: is_upset
+    order_by: rank_gap desc
+    limit: 25
+  }
+
+  view: champions is {
+    where: round = 'F'
+    group_by: season, tourney_date, tourney_name, tier, surface, champion is winner_name, runner_up is loser_name, score
+    order_by: tourney_date desc
+  }
+
+  view: by_tier is {
+    group_by: tier
+    aggregate: match_count, tournament_count, upset_rate, avg_minutes
+  }
+}
+
+// ---------------------------------------------------------------- player_matches
+# description="Two rows per match, one from each player's side. Use this for a player's record, win rate and serve/return stats."
+source: player_matches is duckdb.table('data/player_matches.parquet') extend {
+  primary_key: player_match_id
+
+  join_one: player   is players with player_id
+  join_one: opponent is players with opponent_id
+
+  dimension:
+    tier is tourney_level ?
+      pick 'Grand Slam'   when 'G'
+      pick 'Masters 1000' when 'M'
+      pick 'ATP Finals'   when 'F'
+      pick 'Davis Cup'    when 'D'
+      pick 'Olympics'     when 'O'
+      else 'Tour (250/500)'
+
+    is_australian_swing is tourney_name ~ r'(?i)australian open|united cup|brisbane|hong kong|adelaide|auckland|sydney'
+
+    # description="Opponent's ranking band at the time of the match"
+    opponent_band is opponent_rank ?
+      pick 'Top 10'   when < 11
+      pick '11-20'    when < 21
+      pick '21-50'    when < 51
+      pick '51-100'   when < 101
+      pick '100+'     when >= 101
+      else 'Unranked'
+
+    result is pick 'W' when won else 'L'
+
+  measure:
+    matches_played is count()
+    wins   is count() { where: won }
+    losses is count() { where: not won }
+    # description="Wins divided by matches played"
+    win_rate is wins / matches_played
+    titles is count() { where: won and round = 'F' }
+
+    # Serve and return stats -- only for matches that have stats recorded.
+    # description="Share of first serves that went in"
+    first_serve_pct is sum(first_serves_in) / sum(serve_points)
+    # description="Share of points won when the first serve went in"
+    first_serve_won_pct is sum(first_serve_points_won) / sum(first_serves_in)
+    # description="Share of points won on second serve"
+    second_serve_won_pct is sum(second_serve_points_won) / (sum(serve_points) - sum(first_serves_in))
+    # description="Share of break points faced that were saved"
+    break_points_saved_pct is sum(break_points_saved) / sum(break_points_faced)
+    # description="Share of opponent's serve points won"
+    return_points_won_pct is sum(return_points_won) / sum(return_points)
+    aces_per_match is sum(aces) / matches_played
+
+  view: leaderboard is {
+    group_by: player_name
+    aggregate: matches_played, wins, losses, win_rate, titles
+    having: matches_played >= 20
+    order_by: win_rate desc
+    limit: 25
+  }
+
+  view: by_surface is {
+    group_by: surface
+    aggregate: matches_played, win_rate
+    order_by: matches_played desc
+  }
+
+  view: vs_ranking_band is {
+    group_by: opponent_band
+    aggregate: matches_played, win_rate
+  }
+
+  view: serve_return is {
+    aggregate: matches_played, first_serve_pct, first_serve_won_pct,
+      second_serve_won_pct, break_points_saved_pct, return_points_won_pct, aces_per_match
+  }
+
+  view: by_season is {
+    group_by: season
+    aggregate: matches_played, wins, losses, win_rate, titles
+    order_by: season desc
+  }
+
+  view: recent_matches is {
+    group_by: tourney_date, tourney_name, round, result, opponent_name, opponent_rank, score
+    order_by: tourney_date desc
+    limit: 20
+  }
+
+  view: head_to_head is {
+    group_by: opponent_name
+    aggregate: matches_played, wins, losses
+    order_by: matches_played desc
+    limit: 15
+  }
+}
+
+// ---------------------------------------------------------------- rankings
+# description="Weekly ATP singles rankings, 2020 to now."
+source: rankings is duckdb.table('data/rankings.parquet') extend {
+  join_one: player is players with player_id
+
+  measure:
+    best_rank is min(rank)
+    weeks_ranked is count()
+    weeks_at_no_1 is count() { where: rank = 1 }
+    weeks_in_top_10 is count() { where: rank <= 10 }
+
+  view: current_top_20 is {
+    where: is_latest_week
+    group_by: rank, player.player_name, player.country, points
+    order_by: rank
+    limit: 20
+  }
+}
+
+// ---------------------------------------------------------------- example queries
+run: player_matches -> leaderboard + { where: season = 2026, surface = 'Hard' }
+// run: player_matches -> serve_return + { where: player_name = 'Jannik Sinner', season = 2026 }
+// run: player_matches -> vs_ranking_band + { where: player_name = 'Carlos Alcaraz' }
+// run: matches -> biggest_upsets + { where: is_australian_swing }
+// run: matches -> champions + { where: tier = 'Grand Slam' }
+run: player_matches -> vs_ranking_band + { where: player_name = 'Carlos Alcaraz' }
