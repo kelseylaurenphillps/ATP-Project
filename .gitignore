@@ -1,0 +1,20 @@
+# Secrets
+.env
+.env.local
+.env.*
+!.env.example
+
+# Raw downloads from fetch_atp.py
+raw/
+
+# Python
+__pycache__/
+
+# macOS
+.DS_Store
+
+# Neon
+.neon
+
+# Node
+node_modules/
