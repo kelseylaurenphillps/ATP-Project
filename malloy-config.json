@@ -1,8 +1,5 @@
 {
   "connections": {
-    "duckdb": {
-      "is": "duckdb",
-      "setupSQL": { "env": "ATP_DUCKDB_SETUP_SQL" }
-    }
+    "duckdb": { "is": "duckdb" }
   }
 }

@@ -45,7 +45,7 @@ Then open `atp.malloy` in VS Code (with the Malloy extension) and try one of the
 run: player_matches -> leaderboard + { where: season = 2025 }
 ```
 
-**Note:** the hosted version reads its data from a private Google Cloud Storage bucket, so the `gs://` paths in `atp.malloy` won't work for you. To run it locally, run `fetch_atp.py` as above, then change each `gs://atp-analytics-data-kelsey/<name>.parquet` in `atp.malloy` to `data/<name>.parquet`.
+**Note:** the model reads its data from public Parquet files on Google Cloud Storage, so it works as-is with no download. To use your own copy instead, run `fetch_atp.py` as above, then change each `https://storage.googleapis.com/atp-analytics-data-kelsey/<name>.parquet` in `atp.malloy` to `data/<name>.parquet`.
 
 ---
 
