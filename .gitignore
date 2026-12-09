@@ -4,7 +4,8 @@
 .env.*
 !.env.example
 
-# Raw downloads from fetch_atp.py
+# Data from fetch_atp.py (the hosted model reads from GCS)
+data/
 raw/
 
 # Python
@@ -16,5 +17,11 @@ __pycache__/
 # Neon
 .neon
 
-# Node
+# Malloy local config override (may hold local credentials)
+malloy-config-local.json
+
+# Node (only used for a one-off Neon load; not part of the project)
 node_modules/
+neon.ts
+package.json
+package-lock.json

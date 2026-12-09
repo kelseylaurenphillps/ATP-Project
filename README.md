@@ -45,6 +45,8 @@ Then open `atp.malloy` in VS Code (with the Malloy extension) and try one of the
 run: player_matches -> leaderboard + { where: season = 2025 }
 ```
 
+**Note:** the hosted version reads its data from a private Google Cloud Storage bucket, so the `gs://` paths in `atp.malloy` won't work for you. To run it locally, run `fetch_atp.py` as above, then change each `gs://atp-analytics-data-kelsey/<name>.parquet` in `atp.malloy` to `data/<name>.parquet`.
+
 ---
 
 *Built as my final project for [course name] with Dr. Olsen.*

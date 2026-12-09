@@ -1,0 +1,4 @@
+// Published entry point for the ATP model. The sources are defined in atp.malloy.
+import "atp.malloy"
+
+export { players, matches, player_matches, rankings }

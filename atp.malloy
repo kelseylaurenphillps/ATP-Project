@@ -6,10 +6,15 @@
 //   player_matches  two rows per match, one per player -- use this for anything
 //                   about a player's results ("win rate", "record vs top 10")
 //   rankings        weekly ATP rankings, 2020 to now
+//
+// Data location: the tables below read from a private GCS bucket, which is what
+// the hosted server uses. To run locally without bucket access, run
+// fetch_atp.py and change each 'gs://atp-analytics-data-kelsey/<name>.parquet'
+// to 'data/<name>.parquet'.
 
 // ---------------------------------------------------------------- players
 # description="One row per ATP player, with country, hand, height and birth date."
-source: players is duckdb.table('data/players.parquet') extend {
+source: players is duckdb.table('gs://atp-analytics-data-kelsey/players.parquet') extend {
   primary_key: player_id
 
   dimension:
@@ -23,7 +28,7 @@ source: players is duckdb.table('data/players.parquet') extend {
 
 // ---------------------------------------------------------------- matches
 # description="One row per tour-level singles match. For a player's own results, use player_matches."
-source: matches is duckdb.table('data/matches.parquet') extend {
+source: matches is duckdb.table('gs://atp-analytics-data-kelsey/matches.parquet') extend {
   primary_key: match_id
 
   join_one: winner is players with winner_id
@@ -82,7 +87,7 @@ source: matches is duckdb.table('data/matches.parquet') extend {
 
 // ---------------------------------------------------------------- player_matches
 # description="Two rows per match, one from each player's side. Use this for a player's record, win rate and serve/return stats."
-source: player_matches is duckdb.table('data/player_matches.parquet') extend {
+source: player_matches is duckdb.table('gs://atp-analytics-data-kelsey/player_matches.parquet') extend {
   primary_key: player_match_id
 
   join_one: player   is players with player_id
@@ -177,7 +182,7 @@ source: player_matches is duckdb.table('data/player_matches.parquet') extend {
 
 // ---------------------------------------------------------------- rankings
 # description="Weekly ATP singles rankings, 2020 to now."
-source: rankings is duckdb.table('data/rankings.parquet') extend {
+source: rankings is duckdb.table('gs://atp-analytics-data-kelsey/rankings.parquet') extend {
   join_one: player is players with player_id
 
   measure:
@@ -201,3 +206,4 @@ run: player_matches -> leaderboard + { where: season = 2026, surface = 'Hard' }
 // run: matches -> biggest_upsets + { where: is_australian_swing }
 // run: matches -> champions + { where: tier = 'Grand Slam' }
 run: player_matches -> vs_ranking_band + { where: player_name = 'Carlos Alcaraz' }
+run: player_matches -> leaderboard + { where: season = 2025; limit: 5 }
