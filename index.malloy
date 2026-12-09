@@ -1,3 +1,5 @@
+##" ATP tour-level men's singles since 2000: every match, each player's results, player bios and weekly rankings (data: Jeff Sackmann / Tennis Abstract).
+
 // Published entry point for the ATP model. The sources are defined in atp.malloy.
 import "atp.malloy"
 

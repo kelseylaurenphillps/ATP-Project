@@ -14,12 +14,12 @@
 // to 'data/<name>.parquet'.
 
 // ---------------------------------------------------------------- players
-# description="One row per ATP player, with country, hand, height and birth date."
+#" One row per ATP player: name, country, playing hand, height and birth date.
 source: players is duckdb.table('https://storage.googleapis.com/atp-analytics-data-kelsey/players.parquet') extend {
   primary_key: player_id
 
   dimension:
-    # description="R = right-handed, L = left-handed, U = unknown"
+    #" Playing hand: Right-handed, Left-handed or Unknown
     plays is hand ? pick 'Left-handed' when 'L' pick 'Right-handed' when 'R' else 'Unknown'
     country is ioc
 
@@ -28,7 +28,9 @@ source: players is duckdb.table('https://storage.googleapis.com/atp-analytics-da
 }
 
 // ---------------------------------------------------------------- matches
-# description="One row per tour-level singles match. For a player's own results, use player_matches."
+#" One row per tour-level singles match since 2000: tournaments, champions, upsets and match lengths.
+#(agent) For a player's results (record, win rate, titles, head-to-head, serve and return stats), use player_matches, not matches. matches stores each match once, with winner_* and loser_* columns, so a player's results here would need both sides combined, which player_matches already does.
+#(agent) When you refine a view that has a limit, always repeat its order_by in the refinement, e.g. biggest_upsets + { where: season = 2025; order_by: rank_gap desc; limit: 10 }. Adding limit drops the view's ordering, and the rows fall back to Malloy's default sort instead.
 source: matches is duckdb.table('https://storage.googleapis.com/atp-analytics-data-kelsey/matches.parquet') extend {
   primary_key: match_id
 
@@ -36,7 +38,7 @@ source: matches is duckdb.table('https://storage.googleapis.com/atp-analytics-da
   join_one: loser  is players with loser_id
 
   dimension:
-    # description="Tournament tier: Grand Slam, Masters 1000, ATP Finals, Davis Cup, Olympics, or Tour (ATP 250/500)"
+    #" Tournament tier: Grand Slam, Masters 1000, ATP Finals, Davis Cup, Olympics, or Tour (ATP 250/500)
     tier is tourney_level ?
       pick 'Grand Slam'   when 'G'
       pick 'Masters 1000' when 'M'
@@ -45,23 +47,23 @@ source: matches is duckdb.table('https://storage.googleapis.com/atp-analytics-da
       pick 'Olympics'     when 'O'
       else 'Tour (250/500)'
 
-    # description="Round order, for sorting: 1 = first round ... 8 = final"
+    #" Round order, for sorting: 1 = first round ... 8 = final
     round_order is round ?
       pick 1 when 'R128' pick 2 when 'R64' pick 3 when 'R32' pick 4 when 'R16'
       pick 5 when 'QF'   pick 6 when 'SF'  pick 8 when 'F'
       else 0
 
-    # description="The early-season swing: United Cup, Brisbane, Hong Kong, Adelaide, Auckland, Australian Open"
+    #" The early-season swing: United Cup, Brisbane, Hong Kong, Adelaide, Auckland, Australian Open
     is_australian_swing is tourney_name ~ r'(?i)australian open|united cup|brisbane|hong kong|adelaide|auckland|sydney'
 
-    # description="True when the lower-ranked player won (both players ranked)"
+    #" True when the lower-ranked player won (both players ranked)
     is_upset is loser_rank < winner_rank
     rank_gap is winner_rank - loser_rank
     is_retirement is score ~ r'RET|W/O|DEF'
 
   measure:
     match_count is count()
-    # description="Matches where the lower-ranked player won, out of matches where both were ranked"
+    #" Matches where the lower-ranked player won, out of matches where both were ranked
     upset_rate is count() { where: is_upset } / count() { where: winner_rank is not null and loser_rank is not null }
     avg_minutes is avg(`minutes`)
     total_aces is sum(w_ace) + sum(l_ace)
@@ -87,7 +89,9 @@ source: matches is duckdb.table('https://storage.googleapis.com/atp-analytics-da
 }
 
 // ---------------------------------------------------------------- player_matches
-# description="Two rows per match, one from each player's side. Use this for a player's record, win rate and serve/return stats."
+#" Two rows per match, one from each player's side: a player's record, win rate, titles, head-to-head and serve/return stats.
+#(agent) Use this source, not matches, for anything about a player's results. Filter on player_name to pick the player.
+#(agent) When you refine a view that has a limit, always repeat its order_by in the refinement, e.g. leaderboard + { where: season = 2025; order_by: win_rate desc; limit: 10 }. Adding limit drops the view's ordering: without it the rows are sorted by the first measure (matches_played), so you get the players with the most matches, not the best win rate.
 source: player_matches is duckdb.table('https://storage.googleapis.com/atp-analytics-data-kelsey/player_matches.parquet') extend {
   primary_key: player_match_id
 
@@ -105,7 +109,7 @@ source: player_matches is duckdb.table('https://storage.googleapis.com/atp-analy
 
     is_australian_swing is tourney_name ~ r'(?i)australian open|united cup|brisbane|hong kong|adelaide|auckland|sydney'
 
-    # description="Opponent's ranking band at the time of the match"
+    #" Opponent's ranking band at the time of the match
     opponent_band is opponent_rank ?
       pick 'Top 10'   when < 11
       pick '11-20'    when < 21
@@ -120,20 +124,20 @@ source: player_matches is duckdb.table('https://storage.googleapis.com/atp-analy
     matches_played is count()
     wins   is count() { where: won }
     losses is count() { where: not won }
-    # description="Wins divided by matches played"
+    #" Wins divided by matches played
     win_rate is wins / matches_played
     titles is count() { where: won and round = 'F' }
 
-    # Serve and return stats -- only for matches that have stats recorded.
-    # description="Share of first serves that went in"
+    // Serve and return stats -- only for matches that have stats recorded.
+    #" Share of first serves that went in
     first_serve_pct is sum(first_serves_in) / sum(serve_points)
-    # description="Share of points won when the first serve went in"
+    #" Share of points won when the first serve went in
     first_serve_won_pct is sum(first_serve_points_won) / sum(first_serves_in)
-    # description="Share of points won on second serve"
+    #" Share of points won on second serve
     second_serve_won_pct is sum(second_serve_points_won) / (sum(serve_points) - sum(first_serves_in))
-    # description="Share of break points faced that were saved"
+    #" Share of break points faced that were saved
     break_points_saved_pct is sum(break_points_saved) / sum(break_points_faced)
-    # description="Share of opponent's serve points won"
+    #" Share of opponent's serve points won
     return_points_won_pct is sum(return_points_won) / sum(return_points)
     aces_per_match is sum(aces) / matches_played
 
@@ -182,7 +186,7 @@ source: player_matches is duckdb.table('https://storage.googleapis.com/atp-analy
 }
 
 // ---------------------------------------------------------------- rankings
-# description="Weekly ATP singles rankings, 2020 to now."
+#" Weekly ATP singles rankings since 2020: a player's rank and points over time, weeks at No. 1 and in the top 10.
 source: rankings is duckdb.table('https://storage.googleapis.com/atp-analytics-data-kelsey/rankings.parquet') extend {
   join_one: player is players with player_id
 
@@ -207,4 +211,4 @@ run: player_matches -> leaderboard + { where: season = 2026, surface = 'Hard' }
 // run: matches -> biggest_upsets + { where: is_australian_swing }
 // run: matches -> champions + { where: tier = 'Grand Slam' }
 run: player_matches -> vs_ranking_band + { where: player_name = 'Carlos Alcaraz' }
-run: player_matches -> leaderboard + { where: season = 2025; limit: 5 }
+run: player_matches -> leaderboard + { where: season = 2025; order_by: win_rate desc; limit: 5 }
